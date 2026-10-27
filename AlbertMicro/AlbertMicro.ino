@@ -1,5 +1,5 @@
 // AlbertMicro: classic Arduino Nano / ATmega328P.
-// FL D3, FR D5, BL D6, BR D9. External servo power; common GND.
+// FL D3, FR D5, BL D6, BR D7. External servo power; common GND.
 // SH1106 128x64 OLED: SDA A4, SCL A5, address 0x3C.
 // Servos stay detached on boot. USB Serial: 115200 baud, newline commands.
 #include <Servo.h>
@@ -20,7 +20,7 @@ bool oledReady = false;
 #endif
 
 constexpr uint8_t LEG_COUNT = 4;
-constexpr uint8_t SERVO_PINS[LEG_COUNT] = {3, 5, 6, 9};
+constexpr uint8_t SERVO_PINS[LEG_COUNT] = {3, 5, 6, 7};
 // Rear directions reversed following the owner's front/rear motion check.
 constexpr int8_t SERVO_DIRECTIONS[LEG_COUNT] = {1, 1, -1, -1};
 constexpr int8_t SERVO_TRIM[LEG_COUNT] = {0, 0, 0, 0};
@@ -35,7 +35,7 @@ constexpr float SERVO_STEP = 3;
 constexpr float AMPLITUDE = 30;
 
 enum Motion { IDLE, POSE, WALK_FORWARD, WALK_BACKWARD, TURN_LEFT, TURN_RIGHT,
-              SPIN_LEFT, SPIN_RIGHT, PUSHUPS, SWING, GALLOP };
+              SPIN_LEFT, SPIN_RIGHT, PUSHUPS, SWING, GALLOP, SERVO_TEST };
 enum Mood { NORMAL, HAPPY, ANGRY, TIRED, CURIOUS };
 
 Servo servos[LEG_COUNT];
@@ -51,29 +51,40 @@ unsigned long lastServoTick = 0;
 unsigned long poseSettledSince = 0;
 unsigned long gaitLimitMs = 0;
 uint8_t trickStep = 0;
+uint8_t testLeg = 0;
+uint8_t testStep = 0;
+uint8_t testCycle = 0;
+unsigned long testSettledSince = 0;
+constexpr uint8_t TEST_ANGLES[] = {90, 85, 95, 90};
+constexpr uint8_t TEST_CYCLES = 8;
 char commandBuffer[24];
 uint8_t commandLength = 0;
 bool commandOverflow = false;
 
-float physicalAngle(uint8_t leg, float logical) {
+float physicalAngle(uint8_t leg, float logical, bool fullRange = false) {
   const float output = 90 + SERVO_TRIM[leg] +
                        SERVO_DIRECTIONS[leg] * (logical - 90);
+  if (fullRange) return constrain(output, 0.0f, 180.0f);
   return constrain(output, SERVO_MIN[leg], SERVO_MAX[leg]);
 }
 
-float boundedTarget(uint8_t leg, float logical) {
+float boundedTarget(uint8_t leg, float logical, bool fullRange = false) {
   return 90 + SERVO_DIRECTIONS[leg] *
-              (physicalAngle(leg, logical) - 90 - SERVO_TRIM[leg]);
+              (physicalAngle(leg, logical, fullRange) - 90 - SERVO_TRIM[leg]);
+}
+
+void attachServo(uint8_t leg) {
+  if (servos[leg].attached()) return;
+  const int output = static_cast<int>(physicalAngle(leg, currentPos[leg], true) + 0.5f);
+  // Preload a pulse independent of Servo's default angle mapping.
+  servos[leg].writeMicroseconds(1000 + output * 1000L / 180);
+  servos[leg].attach(SERVO_PINS[leg], 1000, 2000);
+  servos[leg].write(output);
 }
 
 void attachServos() {
-  if (attached) return;
   for (uint8_t i = 0; i < LEG_COUNT; ++i) {
-    const int output = static_cast<int>(physicalAngle(i, currentPos[i]) + 0.5f);
-    // Preload a pulse independent of Servo's default angle mapping.
-    servos[i].writeMicroseconds(1000 + output * 1000L / 180);
-    servos[i].attach(SERVO_PINS[i], 1000, 2000);
-    servos[i].write(output);
+    attachServo(i);
   }
   attached = true;
 }
@@ -91,15 +102,31 @@ void stopMotion() {
   Serial.println(F("STOPPED; servo pulses off"));
 }
 
-void setTargets(float a, float b, float c, float d) {
-  const float requested[LEG_COUNT] = {a, b, c, d};
-  for (uint8_t i = 0; i < LEG_COUNT; ++i)
-    targetPos[i] = boundedTarget(i, requested[i]);
+void beginServoTest(uint8_t leg) {
+  stopMotion();
+  testLeg = leg;
+  testStep = 0;
+  testCycle = 0;
+  testSettledSince = 0;
+  targetPos[leg] = boundedTarget(leg, TEST_ANGLES[0]);
+  attachServo(leg);
+  attached = true;
+  motion = SERVO_TEST;
+  infoScreen = false;
+  mood = CURIOUS;
+  Serial.print(F("SERVO TEST start; D"));
+  Serial.println(SERVO_PINS[leg]);
 }
 
-void beginPose(float a, float b, float c, float d, bool release) {
+void setTargets(float a, float b, float c, float d, bool fullRange = false) {
+  const float requested[LEG_COUNT] = {a, b, c, d};
+  for (uint8_t i = 0; i < LEG_COUNT; ++i)
+    targetPos[i] = boundedTarget(i, requested[i], fullRange);
+}
+
+void beginPose(float a, float b, float c, float d, bool release, bool fullRange = false) {
   attachServos();
-  setTargets(a, b, c, d);
+  setTargets(a, b, c, d, fullRange);
   motion = POSE;
   releaseAfterPose = release;
   poseSettledSince = 0;
@@ -146,7 +173,25 @@ void updateAction(unsigned long now) {
                           gaitScale(i) * AMPLITUDE * cos(phase + WALK_PHASES[i]);
       targetPos[i] = boundedTarget(i, angle);
     }
-  } else if (motion >= PUSHUPS) {
+  } else if (motion == SERVO_TEST) {
+    if (fabs(targetPos[testLeg] - currentPos[testLeg]) > 0.1f) {
+      testSettledSince = 0;
+      return;
+    }
+    if (!testSettledSince) testSettledSince = now;
+    if (now - testSettledSince >= 400) {
+      if (++testStep == sizeof(TEST_ANGLES) / sizeof(TEST_ANGLES[0])) {
+        testStep = 0;
+        if (++testCycle == TEST_CYCLES) {
+          stopMotion();
+          Serial.println(F("SERVO TEST complete; centered; pulses off"));
+          return;
+        }
+      }
+      targetPos[testLeg] = boundedTarget(testLeg, TEST_ANGLES[testStep]);
+      testSettledSince = 0;
+    }
+  } else if (motion >= PUSHUPS && motion <= GALLOP) {
     const uint8_t steps = motion == PUSHUPS ? 12 : (motion == SWING ? 8 : 16);
     if (now - motionSince >= 650) {
       motionSince = now;
@@ -176,9 +221,12 @@ void updateServos(unsigned long now) {
   lastServoTick = now;
   bool reached = true;
   for (uint8_t i = 0; i < LEG_COUNT; ++i) {
+    if (!servos[i].attached()) continue;
     const float remaining = targetPos[i] - currentPos[i];
     currentPos[i] += constrain(remaining, -SERVO_STEP, SERVO_STEP);
-    servos[i].write(static_cast<int>(physicalAngle(i, currentPos[i]) + 0.5f));
+    // Targets enforce their own bounds; allow a gradual return from DOWN's
+    // full-range endpoints instead of snapping back to the normal 20/160 limits.
+    servos[i].write(static_cast<int>(physicalAngle(i, currentPos[i], true) + 0.5f));
     if (fabs(targetPos[i] - currentPos[i]) > 0.1f) reached = false;
   }
   if (motion == POSE && reached) {
@@ -193,8 +241,9 @@ void updateServos(unsigned long now) {
 }
 
 void printHelp() {
-  Serial.println(F("WALK BACK LEFT RIGHT SL SR | F/B=two cycles | STOP or !"));
-  Serial.println(F("UP DOWN REST INFO PUSHUPS SWING GALLOP"));
+  Serial.println(F("TESTFL TESTFR TESTBL TESTBR | one servo, 8 small sweeps (~15s)"));
+  Serial.println(F("FORWARD/WALK BACK LEFT RIGHT SL SR | F/B=two cycles | STOP or !"));
+  Serial.println(F("UP DOWN REST INFO PUSHUPS SWING GALLOP | DOWN=creator 180/0/180/0"));
   Serial.println(F("HAPPY ANGRY TIRED CURIOUS DEFAULT | HELP or ?"));
 }
 
@@ -211,7 +260,11 @@ void handleCommand(const char *command) {
   }
   Serial.print(F("CMD "));
   Serial.println(command);
-  if (!strcmp(command, "WALK")) beginAction(WALK_FORWARD);
+  if (!strcmp(command, "TESTFL")) beginServoTest(0);
+  else if (!strcmp(command, "TESTFR")) beginServoTest(1);
+  else if (!strcmp(command, "TESTBL")) beginServoTest(2);
+  else if (!strcmp(command, "TESTBR")) beginServoTest(3);
+  else if (!strcmp(command, "FORWARD") || !strcmp(command, "WALK")) beginAction(WALK_FORWARD);
   else if (!strcmp(command, "BACK")) beginAction(WALK_BACKWARD);
   else if (!strcmp(command, "F")) beginAction(WALK_FORWARD, 2 * GAIT_CYCLE_MS);
   else if (!strcmp(command, "B")) beginAction(WALK_BACKWARD, 2 * GAIT_CYCLE_MS);
@@ -228,8 +281,9 @@ void handleCommand(const char *command) {
     mood = !strcmp(command, "REST") ? TIRED : NORMAL;
     if (!strcmp(command, "UP")) beginPose(90, 90, 90, 90, false);
     else if (infoScreen) beginPose(90, 90, 50, 130, false);
-    // Leave travel margins instead of driving to the original 0/180 endpoints.
-    else beginPose(140, 40, 140, 40, !strcmp(command, "REST"));
+    // Owner requested the creator's DOWN pose. Only DOWN/REST targets use
+    // full travel; walking, tricks and individual tests keep their usual limits.
+    else beginPose(180, 0, 180, 0, !strcmp(command, "REST"), true);
   } else if (!strcmp(command, "HAPPY")) { mood = HAPPY; infoScreen = false; }
   else if (!strcmp(command, "ANGRY")) { mood = ANGRY; infoScreen = false; }
   else if (!strcmp(command, "TIRED")) { mood = TIRED; infoScreen = false; }
@@ -315,7 +369,7 @@ void updateDisplay(unsigned long now) {
     frame.gaze = (static_cast<int>((now / 2000) % 3) - 1) * 3;
     frame.uptime = now / 1000;
     for (uint8_t i = 0; i < LEG_COUNT; ++i)
-      frame.positions[i] = static_cast<uint8_t>(physicalAngle(i, currentPos[i]) + 0.5f);
+      frame.positions[i] = static_cast<uint8_t>(physicalAngle(i, currentPos[i], true) + 0.5f);
     oled.firstPage();
     drawingFrame = true;
   }
@@ -338,7 +392,7 @@ void setup() {
     oled.begin();
   } else Serial.println(F("OLED absent at 0x3C; continuing without display"));
 #endif
-  Serial.println(F("ALBERT_NANO ready; FL3 FR5 BL6 BR9; rear reversed; idle"));
+  Serial.println(F("ALBERT_NANO ready; FL3 FR5 BL6 BR7; rear reversed; idle"));
   printHelp();
 }
 

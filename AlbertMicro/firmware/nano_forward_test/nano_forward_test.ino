@@ -1,12 +1,12 @@
 // Classic Arduino Nano, four externally powered servos with common GND.
-// Pins: front-left D3, front-right D5, back-left D6, back-right D9.
+// Pins: front-left D3, front-right D5, back-left D6, back-right D7.
 // Adapted from AlbertMicro's forward gait; no ESP32, display or network code.
 // Idle on boot. 'f': two gait cycles; 's': immediately disable pulses.
 #include <Servo.h>
 #include <math.h>
 
 constexpr uint8_t COUNT = 4;
-constexpr uint8_t PINS[COUNT] = {3, 5, 6, 9};
+constexpr uint8_t PINS[COUNT] = {3, 5, 6, 7};
 // Front/rear mounting is mirrored on this build. Keep angles in logical gait
 // coordinates and mirror only the rear servo output around the 90-degree center.
 constexpr int8_t DIRECTIONS[COUNT] = {1, 1, -1, -1};
@@ -55,7 +55,7 @@ void loop() {
   while (Serial.available()) {
     const char command = Serial.read();
     if (command == '?') {
-      Serial.println(F("ALBERT_NANO_FORWARD_V2; FL3 FR5 BL6 BR9; rear reversed; f=two cycles, s=stop"));
+      Serial.println(F("ALBERT_NANO_FORWARD_V2; FL3 FR5 BL6 BR7; rear reversed; f=two cycles, s=stop"));
     } else if (command == 's') {
       stop(F("STOPPED; all servo pulses off"));
     } else if (command == 'f' && state == IDLE) {
@@ -65,7 +65,7 @@ void loop() {
         writeLeg(i, 90);
       }
       transition(SETTLING);
-      Serial.println(F("FORWARD start; two cycles; FL3 FR5 BL6 BR9"));
+      Serial.println(F("FORWARD start; two cycles; FL3 FR5 BL6 BR7"));
     }
   }
 

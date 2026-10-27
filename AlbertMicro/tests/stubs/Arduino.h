@@ -20,5 +20,6 @@ struct TestSerial {
   int read() { const unsigned char c = input.front(); input.erase(0, 1); return c; }
   void print(const char *value) { output += value; }
   void println(const char *value) { output += value; output += '\n'; }
+  void println(uint8_t value) { output += std::to_string(value); output += '\n'; }
 };
 extern TestSerial Serial;
