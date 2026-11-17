@@ -80,6 +80,12 @@ The table contains 71 labeled entries: 35 from the ELEGOO starter kit and 36 fro
 | 70 | Analog Hall sensor module | — | 37 Sensor Kit | ANALOG HALL |
 | 71 | Light-blocking module | — | 37 Sensor Kit | LIGHT BLOCKING MODULE; two boards pictured in this entry |
 
+## Additional user-reported inventory
+
+| Component | Quantity | Details |
+| --- | --- | --- |
+| ESP32-C3 SuperMini extension board | 3 | User confirmed on 2026-11-08 that the boards match the example shown in chat: black PCB with green terminal blocks, colored headers, and a white battery connector. Exact model, input voltage limits, and charging circuitry remain unverified. ESP32-C3 controller boards are not included in this quantity. |
+
 ## Items to confirm physically
 
 - Count the sensor kit contents to reconcile the “37 Sensor Kit” title with its 36 labeled entries and the two-piece light-cup entry.
