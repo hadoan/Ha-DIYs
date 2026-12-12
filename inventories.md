@@ -85,6 +85,7 @@ The table contains 71 labeled entries: 35 from the ELEGOO starter kit and 36 fro
 | Component | Quantity | Details |
 | --- | --- | --- |
 | ESP32-C3 SuperMini extension board | 3 | User confirmed on 2026-11-08 that the boards match the example shown in chat: black PCB with green terminal blocks, colored headers, and a white battery connector. Exact model, input voltage limits, and charging circuitry remain unverified. ESP32-C3 controller boards are not included in this quantity. |
+| TP4056 USB-C Li-ion charging module with protection (HW-373 V1.2.1) | 5 | 5 V USB-C input. Charges one 3.7 V Li-ion cell (1S) at up to 1 A, with a full-charge voltage of 4.2 V. Built-in protection against overcharge, over-discharge and short circuits. [Botland product listing](https://botland.de/ladegerate-fur-li-ionen-akkus/16979-li-ion-ladegerat-hw-373-v121-tp4056-einzelzelle-1s-37v-usb-typ-c-mit-sicherheitsfunktionen-5904422326708.html). |
 
 ## Items to confirm physically
 
